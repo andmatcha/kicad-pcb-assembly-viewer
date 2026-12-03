@@ -72,8 +72,8 @@
 
 ## 8. 実装着手時に決める事項
 
-- 描画・解析ライブラリとローカルでのインストール・起動方法。
-- 進捗の保存方式、保存場所、バックアップと復元の手順。
+- 第 10 節の構成で試作し、KiCad 解析ライブラリの採否と描画方式を検証結果に基づいて決める。
+- ローカルのインストール手順、DB の保存場所、バックアップと復元の手順。
 - 初版で描画する図形・パッド形状の詳細な範囲と、未対応要素を含む検証用基板。
 - 想定する最大ファイル容量・部品数、読み込み時間と操作応答の測定条件。
 
@@ -89,6 +89,33 @@
 
 ローカルの保存 API を組み込める構成なら SQLite を第一候補とする。進捗をブラウザーのサイトデータから独立して保持でき、作業端末内でバックアップと復元を行いやすい。静的な配布構成で始める場合は IndexedDB を候補とし、必要に応じて JSON のエクスポート・インポートを加える。
 
+## 10. 初版の推奨技術スタック
+
+### 構成
+
+| 領域 | 推奨 | 選定理由と使い方 |
+| --- | --- | --- |
+| UI | React、TypeScript、CSS | 部品一覧、選択中のフットプリント、表示面、実装済み状態を同じ UI 状態から更新する。チェックには標準の HTML 入力を使う。 |
+| ビルド | Vite、npm | ブラウザー向けの静的ファイルをビルドする。依存関係はロックファイルで固定し、JavaScript やフォントなど必要な資材を端末内から配信する。 |
+| KiCad 解析 | TypeScript、Web Worker | ブラウザーでファイルを読み、ワーカーで KiCad の S 式を解析する。基板外形、シルク、パッド、フットプリント識別子、実装面、DNP 属性を描画・一覧に共通の型へ変換する。 |
+| 2D 描画 | SVG | 基板全体とクリック対象に共通の座標変換を使える。フットプリント単位に形状をまとめ、一覧の選択と対応づける。代表基板で描画やパンが性能目標を満たさない場合は、Canvas 2D を比較する。 |
+| ローカル HTTP | Node.js 26 LTS、Express 5 | ビルド済み UI と進捗 API を同じオリジンから配信する。待ち受けは `127.0.0.1` に限定し、外部オリジンからの書き込み要求を受け付けない。 |
+| 進捗保存 | SQLite、Node.js 組み込みの `node:sqlite` | 端末内のアプリ用データディレクトリに DB を置く。`node:sqlite` はリリース候補のため、使用する Node.js のバージョンを固定し、対応バージョンで読み書きと復元を検証する。 |
+| 検証 | Node.js のテストランナー、Playwright | 解析、座標変換、集計、DB の復元を自動検証する。ブラウザーの操作は Playwright の Chromium と Firefox で確認し、受け入れ時には対象の Chrome と Firefox でも確認する。 |
+
+### 基板データと進捗の流れ
+
+1. ブラウザーが基板ファイルを読み、ファイル内容の SHA-256 とフットプリント識別子を求める。解析結果から SVG と部品リストを描画する。
+2. ローカル API には基板ハッシュ、フットプリント識別子、チェック状態を渡す。基板ファイル本体の解析・描画はブラウザー内で完結させる。
+3. SQLite は基板ハッシュとフットプリント識別子の組をキーに更新する。UI はチェックと集計をすぐに反映し、保存に失敗した場合は未保存状態を示す。
+4. 利用時は Node.js のローカルサーバーを起動し、通常のブラウザーで開く。初期セットアップで用意したビルド成果物と依存関係を使い、起動時のダウンロードは行わない。
+
+### 試作で確認する項目
+
+- **KiCad 10 の互換性。** KiCanvas は既存のブラウザー向け実装として、解析コードの再利用可否を検討する。公式資料では早期アルファとされるため、KiCad 10 のサンプルで外形・切り欠き、裏面シルク、回転した部品、スルーホール、DNP が一致することを確認してから採否を決める。適合しない場合は、公式フォーマットに基づいて初版に必要な要素に絞って実装する。
+- **SVG の操作性能。** 代表基板と想定上限に近い基板で、読み込み、初回描画、ズーム、パン、部品選択の応答を測る。Canvas 2D に切り替える場合も、一覧との照合には同じフットプリント識別子を用いる。
+- **ローカル運用。** インターネットを切断して起動と保存・復元を確認する。DB の退避と復元、保存失敗時の表示、別の内容の基板に進捗が混ざらないことを検証する。検討時点では Node.js 26.13.1 で一時 DB の再オープンと基板別の照合を確認済み。
+
 ## 参考資料
 
 - [KiCad Developer Documentation — Board File Format](https://dev-docs.kicad.org/en/file-formats/sexpr-pcb/)
@@ -97,3 +124,12 @@
 - [WHATWG — Storage Standard](https://storage.spec.whatwg.org/)
 - [SQLite — Appropriate Uses For SQLite](https://www.sqlite.org/whentouse.html)
 - [SQLite — SQLite Backup API](https://www.sqlite.org/backup.html)
+- [React — Using TypeScript](https://react.dev/learn/typescript)
+- [Vite — Building for Production](https://vite.dev/guide/build)
+- [WHATWG — Web Workers](https://html.spec.whatwg.org/multipage/workers.html)
+- [W3C — SVG 2](https://www.w3.org/TR/SVG2/)
+- [KiCanvas — Documentation](https://kicanvas.org/home/)
+- [Node.js — Releases](https://nodejs.org/en/about/previous-releases)
+- [Node.js 26 — SQLite](https://nodejs.org/download/release/latest-v26.x/docs/api/sqlite.html)
+- [Express — 5.x API](https://expressjs.com/en/5x/api/)
+- [Playwright — Browsers](https://playwright.dev/docs/browsers)
