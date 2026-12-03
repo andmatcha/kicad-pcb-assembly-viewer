@@ -1,0 +1,18 @@
+import { MAX_FILE_BYTES, parseBoard } from './board.ts';
+import type { Board } from './board.ts';
+
+export type BoardResult = { board: Board; error?: never } | { board?: never; error: string };
+
+self.addEventListener('message', async ({ data }: MessageEvent<File>) => {
+  try {
+    if (!data.name.toLowerCase().endsWith('.kicad_pcb')) throw new Error('.kicad_pcb ファイルを選択してください。');
+    if (data.size > MAX_FILE_BYTES) throw new Error('ファイルの容量が 20 MiB を超えています。');
+    const bytes = await data.arrayBuffer();
+    const hashBytes = await crypto.subtle.digest('SHA-256', bytes);
+    const hash = Array.from(new Uint8Array(hashBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    self.postMessage({ board: parseBoard(source, hash, data.name) } satisfies BoardResult);
+  } catch (error) {
+    self.postMessage({ error: error instanceof Error ? error.message : 'ファイルを読み込めませんでした。' } satisfies BoardResult);
+  }
+});

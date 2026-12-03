@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import type { Board, Part, Side } from './board.ts';
+import type { BoardResult } from './board-worker.ts';
+import { Preview, fittedView, reflectedView, revealPart } from './Preview.tsx';
+
+const sideLabels = { front: '表面', back: '裏面' };
+type InputState = { loading: string } | { error: string } | null;
+
+export function App() {
+  const [board, setBoard] = useState<Board>();
+  const [inputState, setInputState] = useState<InputState>(null);
+  const [side, setSide] = useState<Side>('front');
+  const [view, setView] = useState(() => fittedView());
+  const [selected, setSelected] = useState<string>();
+  const worker = useRef<Worker>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const axis = board?.bounds ? board.bounds.x + board.bounds.width / 2 : 0;
+  const selectedPart = board?.parts.find(({ id }) => id === selected);
+  const problemCount = board?.parts.filter((part) => !part.side || !part.position).length ?? 0;
+
+  useEffect(() => () => worker.current?.terminate(), []);
+  useEffect(() => {
+    if (!selected) return;
+    list.current?.querySelector(`[data-row-id="${CSS.escape(selected)}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
+
+  function openFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    worker.current?.terminate();
+    const active = new Worker(new URL('./board-worker.ts', import.meta.url), { type: 'module' });
+    worker.current = active;
+    setInputState({ loading: file.name });
+    function finish(result: BoardResult) {
+      if (worker.current !== active) return;
+      active.terminate();
+      worker.current = null;
+      if (!result.board) {
+        setInputState({ error: result.error });
+        return;
+      }
+      setBoard(result.board);
+      setInputState(null);
+      setSide('front');
+      setView(fittedView(result.board));
+      setSelected(undefined);
+    }
+    active.addEventListener('message', ({ data }: MessageEvent<BoardResult>) => finish(data));
+    active.addEventListener('error', () => finish({ error: '読み込み処理を開始できませんでした。ファイルを選び直してください。' }));
+    active.postMessage(file);
+  }
+
+  function changeSide(next: Side) {
+    if (side === next) return;
+    setSide(next);
+    setSelected(undefined);
+    setView((current) => reflectedView(current, axis));
+  }
+
+  function selectFromList(part: Part) {
+    setSelected(part.id);
+    if (!part.side || !part.position) return;
+    const targetSide = part.side;
+    setSide(targetSide);
+    setView((current) => revealPart(side === targetSide ? current : reflectedView(current, axis), part, targetSide, axis));
+  }
+
+  return <div className="app">
+    <header className="app-header">
+      <div className="app-title">
+        <h1>基板実装ビューア</h1>
+        {board && <span className="filename" title={board.filename}>{board.filename}</span>}
+      </div>
+      <input ref={input} type="file" accept=".kicad_pcb" aria-label="基板ファイルを選択" hidden onChange={openFile} />
+      <button className="open-button" type="button" onClick={() => input.current?.click()}>
+        {board ? '別の基板を開く' : '基板を開く'}
+      </button>
+    </header>
+
+    {inputState && ('loading' in inputState
+      ? <div className="notice" role="status">{inputState.loading} を読み込み中…</div>
+      : <div className="notice error" role="alert">{inputState.error}</div>)}
+    {board ? <main className="workspace">
+      <section aria-label="プレビュー" className="preview-panel">
+        <div className="preview-toolbar">
+          <div className="face-switch" role="group" aria-label="表示する面">
+            {(['front', 'back'] as const).map((item) =>
+              <button key={item} type="button" aria-pressed={side === item} onClick={() => changeSide(item)}>{sideLabels[item]}</button>)}
+          </div>
+          <button className="fit-button" type="button" onClick={() => setView(fittedView(board))}>全体表示</button>
+        </div>
+        <div className="board-viewport">
+          {board.bounds
+            ? <Preview board={board} side={side} axis={axis} selected={selectedPart} view={view} setView={setView} onSelect={setSelected} />
+            : <p className="empty">プレビューできる基板要素がありません。</p>}
+        </div>
+        <div className="preview-footer">
+          <span>ドラッグで移動 · スクロールで拡大・縮小</span>
+          {selectedPart && (selectedPart.side && selectedPart.position
+            ? <strong>{selectedPart.reference ?? selectedPart.name ?? '部品'} · {sideLabels[selectedPart.side]}</strong>
+            : <strong role="status">選択した部品の位置を表示できません</strong>)}
+        </div>
+        {(!board.outlines.length || board.unsupported > 0 || problemCount > 0) && <p className="preview-warning" role="status">
+          {!board.outlines.length && '基板外形を取得できません。 '}
+          {board.unsupported > 0 && `未対応の図形 ${board.unsupported} 件を省略しました。 `}
+          {problemCount > 0 && `位置または面が不明な部品が ${problemCount} 件あります。`}
+        </p>}
+      </section>
+      <section className="parts-panel" aria-labelledby="parts-title">
+        <div className="parts-heading">
+          <h2 id="parts-title">部品リスト</h2>
+        </div>
+        <div className="list-scroll" ref={list}>
+          {board.parts.length ? <table className="parts-table">
+            <thead><tr><th scope="col">参照</th><th scope="col">値・フットプリント</th><th scope="col">面</th></tr></thead>
+            <tbody>{board.parts.map((part) => <tr key={part.id} data-row-id={part.id} data-selected={part.id === selected}
+              onClick={() => selectFromList(part)}>
+              <th scope="row"><button type="button" className="reference" aria-pressed={part.id === selected}>
+                {part.reference || '参照なし'}
+              </button></th>
+              <td className="description"><span>{part.value || '—'}</span><small title={part.name}>{part.name || '—'}</small>
+                {part.dnp && <span className="dnp">DNP（実装対象外）</span>}</td>
+              <td><span className={`side-tag ${part.side ?? ''}`}>{part.side ? sideLabels[part.side] : '不明'}</span></td>
+            </tr>)}</tbody>
+          </table> : <p className="empty">この基板にフットプリントはありません。</p>}
+        </div>
+      </section>
+    </main> : <main className="welcome">
+      <div className="welcome-message">
+        <h2>基板ファイルを開く</h2>
+        <p>KiCad 10 の .kicad_pcb ファイルを選択してください。</p>
+      </div>
+    </main>}
+  </div>;
+}
