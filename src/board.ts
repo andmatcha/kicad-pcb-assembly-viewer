@@ -1,5 +1,6 @@
 import { arcPoints, boundsOf, place, rotate, shapePoints } from './geometry.ts';
 import type { Bounds, Point, Shape } from './geometry.ts';
+import { digiKeyPartNumber, digiKeyProductUrl } from './digikey.ts';
 import { atom, field, lists, readExpression, valueOf } from './sexpression.ts';
 import type { List } from './sexpression.ts';
 
@@ -10,7 +11,7 @@ export type Pad = {
   layers: string[]; drill?: { width: number; height: number; offset: Point }; copper: boolean;
 };
 export type Part = {
-  id: string; reference?: string; value?: string; name?: string; mpn?: string; digikeyUrl?: string; side?: Side; position?: Point;
+  id: string; reference?: string; value?: string; name?: string; mpn?: string; digikeyUrl?: string; digikeyPartNumber?: string; side?: Side; position?: Point;
   dnp: boolean; graphics: Graphic[]; pads: Pad[]; bounds?: Bounds;
 };
 export type Board = {
@@ -28,18 +29,6 @@ export function samePartType(first: Part, second: Part): boolean {
   const value = first.value?.trim();
   const footprint = first.name?.trim();
   return !!value && !!footprint && value === second.value?.trim() && footprint === second.name?.trim();
-}
-
-const digiKeyHost = /^(?:www\.)?digikey\.(?:jp|com|ca|co\.uk|com\.au|co\.nz|de|fr|it|es|kr|cn)$/i;
-const productPath = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?products\/detail\/[^/]+\/[^/]+\/\d+\/?$/i;
-
-function digiKeyProductUrl(value: string | undefined): string | undefined {
-  if (!value) return;
-  const url = URL.parse(value);
-  if (url?.protocol === 'https:' && !url.username && !url.password && !url.port &&
-      digiKeyHost.test(url.hostname) && productPath.test(url.pathname)) {
-    return url.origin + url.pathname;
-  }
 }
 
 function numeric(node: List | undefined, index: number): number | undefined {
@@ -198,6 +187,10 @@ export function parseBoard(source: string, hash: string, filename: string): Boar
           const value = atom(child, 2);
           if (property === 'mpn' || property === 'manufacturer part number') part.mpn ??= value?.trim() || undefined;
           part.digikeyUrl ??= digiKeyProductUrl(value);
+          const propertyKey = property?.replace(/[\s-]+/g, '');
+          if (propertyKey === 'digikey' || propertyKey === 'digikeypartnumber') {
+            part.digikeyPartNumber ??= digiKeyPartNumber(value);
+          }
         }
         if (position && (key === 'fp_text' || property === 'reference' || property === 'value')) {
           const text = atom(child, 2) ?? '';

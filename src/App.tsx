@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react';
 import { samePartType } from './board.ts';
 import type { Board, Part, Side } from './board.ts';
 import type { BoardResult } from './board-worker.ts';
+import { DIGIKEY_PRODUCT_PATH } from './digikey.ts';
 import { summarize, useProgress } from './progress.ts';
 import { listRecentBoards, readRecentBoard, rememberBoard } from './recent-boards.ts';
 import type { RecentBoard } from './recent-boards.ts';
@@ -208,13 +209,16 @@ export function App() {
                 {part.reference || '参照なし'}
               </button></th>
               <td className="description">
-                {part.digikeyUrl
-                  ? <a className="product-link" href={part.digikeyUrl} target="_blank" rel="noopener noreferrer"
+                {part.digikeyUrl || part.digikeyPartNumber
+                  ? <a className="product-link"
+                    href={part.digikeyUrl || DIGIKEY_PRODUCT_PATH + '?partNumber=' + encodeURIComponent(part.digikeyPartNumber!)}
+                    target="_blank" rel="noopener noreferrer"
                     title="DigiKey の商品ページを新しいタブで開く" onClick={(event) => event.stopPropagation()}>
-                    {part.mpn || part.value || 'DigiKey'} <span aria-hidden="true">↗</span>
+                    {part.mpn || part.value || part.digikeyPartNumber || 'DigiKey'} <span aria-hidden="true">↗</span>
                   </a>
                   : <span>{part.value || '—'}</span>}
-                {part.digikeyUrl && part.mpn && part.value && part.value !== part.mpn && <small>{part.value}</small>}
+                {(part.digikeyUrl || part.digikeyPartNumber) && part.mpn && part.value && part.value !== part.mpn
+                  && <small>{part.value}</small>}
                 <small title={part.name}>{part.name || '—'}</small>
                 {part.dnp && <span className="dnp">DNP（実装対象外）</span>}
               </td>

@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server/app.ts';
 import { openProgress } from '../server/database.ts';
+import type { DigiKeyLookup } from '../server/digikey.ts';
 import { boardFixture } from './board-fixture.ts';
 
-async function launchLocal(path: string) {
+async function launchLocal(path: string, lookupDigiKey?: DigiKeyLookup) {
   const progress = openProgress(path);
-  const server = createApp(progress, join(process.cwd(), 'dist')).listen(0, '127.0.0.1');
+  const server = createApp(progress, join(process.cwd(), 'dist'), lookupDigiKey).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('ローカル URL を取得できません。');
@@ -239,7 +240,8 @@ test('PCB 内の DigiKey 商品 URL を型番から別タブで開く', async ({
   await openBoard(page, board);
 
   const link = page.getByRole('link', { name: 'ABC-01', exact: true });
-  await expect(page.getByRole('link')).toHaveCount(1);
+  await expect(page.getByRole('link')).toHaveCount(2);
+  await expect(page.getByRole('link', { name: '123-ORDER', exact: true })).toHaveAttribute('href', '/api/digikey/product?partNumber=123-ORDER');
   await expect(link).toHaveAttribute('href', product);
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.getByText('1k', { exact: true })).toBeVisible();
@@ -250,6 +252,44 @@ test('PCB 内の DigiKey 商品 URL を型番から別タブで開く', async ({
   await expect(popup).toHaveURL(product);
   await expect(page.getByRole('button', { name: 'R2', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await popup.close();
+});
+
+test('DigiKey の注文番号は型番リンクをクリックした時だけ照会する', async ({ page }) => {
+  const product = 'https://www.digikey.jp/ja/products/detail/sample/ABC-01/123456';
+  const order = '123/A-CT-ND';
+  const queries: string[] = [];
+  await server.stop();
+  server = await launchLocal(dbPath(), async (partNumber) => {
+    queries.push(partNumber);
+    return partNumber === order ? product : undefined;
+  });
+  await page.context().route(product, (route) => route.fulfill({ body: '商品ページ', contentType: 'text/plain' }));
+  await page.goto(server.url);
+  const board = boardFixture
+    .replace('(property "Value" "1k")', `(property "Value" "1k")
+      (property "Manufacturer Part Number" "ABC-01") (property "Digi-Key Part Number" "${order}")`)
+    .replace('(uuid "r10") (at 61 16 180)', '(uuid "r10") (at 61 16 180) (property "DigiKey" "UNKNOWN-ORDER")');
+  await openBoard(page, board);
+  const link = page.getByRole('link', { name: 'ABC-01', exact: true });
+  await expect(link).toHaveAttribute('href', '/api/digikey/product?partNumber=123%2FA-CT-ND');
+  const backgroundRequest = await page.request.get(server.url + '/api/digikey/product?partNumber=123%2FA-CT-ND');
+  expect(backgroundRequest.status()).toBe(403);
+  expect(queries).toEqual([]);
+
+  const popupOpened = page.waitForEvent('popup');
+  await link.click();
+  const popup = await popupOpened;
+  await expect(popup).toHaveURL(product);
+  await popup.close();
+  expect(queries).toEqual([order]);
+  await expect(page.getByRole('button', { name: 'R2', exact: true })).toHaveAttribute('aria-pressed', 'false');
+
+  const failureOpened = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'UNKNOWN-ORDER', exact: true }).click();
+  const failure = await failureOpened;
+  await expect(failure.getByText('一致する DigiKey の商品ページが見つかりませんでした。')).toBeVisible();
+  await failure.close();
+  expect(queries).toEqual([order, 'UNKNOWN-ORDER']);
 });
 
 test('進捗を保存し、ブラウザーとサーバーを開き直して同じ内容だけを復元する', async ({ browser, page }) => {

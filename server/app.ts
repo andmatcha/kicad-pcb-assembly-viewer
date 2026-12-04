@@ -1,5 +1,10 @@
 import express from 'express';
+import { join } from 'node:path';
+import { DIGIKEY_PRODUCT_PATH, digiKeyPartNumber, digiKeyProductUrl } from '../src/digikey.ts';
+import { cacheDigiKeyLookup, createDigiKeyLookup } from './digikey.ts';
+import type { DigiKeyLookup } from './digikey.ts';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { appDataDirectory } from './database.ts';
 import type { openProgress } from './database.ts';
 
 type Progress = ReturnType<typeof openProgress>;
@@ -14,9 +19,12 @@ const requireLocalOrigin: RequestHandler<{ hash: string }> = (request, response,
   next();
 };
 
-export function createApp(progress: Progress, staticRoot: string) {
+export function createApp(progress: Progress, staticRoot: string,
+  lookupDigiKey: DigiKeyLookup = createDigiKeyLookup(join(appDataDirectory(), 'digikey')),
+) {
   const app = express();
   app.disable('x-powered-by');
+  const findDigiKeyProduct = cacheDigiKeyLookup(lookupDigiKey);
   app.use((request, response, next) => {
     const host = '127.0.0.1:' + request.socket.localPort;
     if (request.headers.host !== host) {
@@ -31,6 +39,26 @@ export function createApp(progress: Progress, staticRoot: string) {
   app.use('/api', (_request, response, next) => {
     response.setHeader('Cache-Control', 'no-store');
     next();
+  });
+  app.get(DIGIKEY_PRODUCT_PATH, async (request, response) => {
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    if (request.method !== 'GET' || request.get('Sec-Fetch-Site') !== 'same-origin' ||
+        request.get('Sec-Fetch-Mode') !== 'navigate' || request.get('Sec-Fetch-User') !== '?1') {
+      response.status(403).type('text').send('アプリの部品リストから DigiKey の型番リンクを開いてください。');
+      return;
+    }
+    const partNumber = digiKeyPartNumber(request.query.partNumber);
+    if (!partNumber) {
+      response.status(400).type('text').send('DigiKey の注文番号を読み取れませんでした。');
+      return;
+    }
+    try {
+      const url = digiKeyProductUrl(await findDigiKeyProduct(partNumber));
+      if (url) response.redirect(303, url);
+      else response.status(404).type('text').send('一致する DigiKey の商品ページが見つかりませんでした。');
+    } catch {
+      response.status(502).type('text').send('DigiKey に照会できませんでした。インターネット接続と dktools の設定を確認し、アプリから型番リンクを押し直してください。');
+    }
   });
   app.get('/api/progress/:hash', (request, response) => {
     if (!validHash.test(request.params.hash)) {

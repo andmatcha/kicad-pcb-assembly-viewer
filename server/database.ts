@@ -3,13 +3,16 @@ import { dirname, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-export function databasePath(): string {
-  if (process.env.PCB_PROGRESS_DB) return process.env.PCB_PROGRESS_DB;
+export function appDataDirectory(): string {
   const home = homedir();
   const root = process.platform === 'darwin' ? join(home, 'Library', 'Application Support')
     : process.platform === 'win32' ? (process.env.LOCALAPPDATA || join(home, 'AppData', 'Local'))
     : (process.env.XDG_DATA_HOME || join(home, '.local', 'share'));
-  return join(root, 'kicad-pcb-assembly-viewer', 'progress.sqlite');
+  return join(root, 'kicad-pcb-assembly-viewer');
+}
+
+export function databasePath(): string {
+  return process.env.PCB_PROGRESS_DB || join(appDataDirectory(), 'progress.sqlite');
 }
 
 export function openProgress(path: string) {
