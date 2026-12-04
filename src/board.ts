@@ -10,7 +10,7 @@ export type Pad = {
   layers: string[]; drill?: { width: number; height: number; offset: Point }; copper: boolean;
 };
 export type Part = {
-  id: string; reference?: string; value?: string; name?: string; side?: Side; position?: Point;
+  id: string; reference?: string; value?: string; name?: string; mpn?: string; side?: Side; position?: Point;
   dnp: boolean; graphics: Graphic[]; pads: Pad[]; bounds?: Bounds;
 };
 export type Board = {
@@ -22,6 +22,13 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_PARTS = 2500;
 export const MAX_DRAW_ITEMS = 35000;
 const refs = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+export function samePartType(first: Part, second: Part): boolean {
+  if (first.mpn || second.mpn) return !!first.mpn && first.mpn === second.mpn;
+  const value = first.value?.trim();
+  const footprint = first.name?.trim();
+  return !!value && !!footprint && value === second.value?.trim() && footprint === second.name?.trim();
+}
 
 function numeric(node: List | undefined, index: number): number | undefined {
   const text = atom(node, index);
@@ -175,6 +182,9 @@ export function parseBoard(source: string, hash: string, filename: string): Boar
       if (key === 'property' || key === 'fp_text') {
         const property = atom(child, 1)?.toLowerCase();
         if (property === 'reference' || property === 'value') part[property] = atom(child, 2);
+        if (key === 'property' && (property === 'mpn' || property === 'manufacturer part number')) {
+          part.mpn ??= atom(child, 2)?.trim() || undefined;
+        }
         if (position && (key === 'fp_text' || property === 'reference' || property === 'value')) {
           const text = atom(child, 2) ?? '';
           addGraphic(child, position, angle, part.graphics, text === '${REFERENCE}' ? (part.reference ?? text) : text);

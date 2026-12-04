@@ -111,6 +111,60 @@ test('表裏のフットプリントはパッドのない領域でもクリッ�
   await expect(page.getByRole('button', { name: 'R10', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('選択中・同じ型番・実装済みを一覧と基板上で見分けられる', async ({ page }) => {
+  const components = [
+    ['F', 'A', '10k', '(property "MPN" "ABC-01")'],
+    ['F', 'B', '22k', '(property "Manufacturer Part Number" "ABC-01")'],
+    ['B', 'A', '10k', '(property "MPN" "ABC-01")'],
+    ['F', 'A', '10k', '(property "MPN" "ABC-02")'],
+    ['F', 'A', '100n', ''],
+    ['F', 'A', '100n', ''],
+    ['F', 'B', '100n', ''],
+  ];
+  const input = boardFixture.slice(0, -1) + components.map(([side, name, value, fields], index) =>
+    `(footprint "Sample:${name}" (layer "${side}.Cu") (uuid "x${index + 1}") (at ${10 + index * 7} 33)
+      (property "Reference" "X${index + 1}") (property "Value" "${value}") ${fields}
+      (pad "1" smd rect (at 0 0) (size 1 1) (layers "${side}.Cu")))`,
+  ).join('\n') + ')';
+  await page.goto(server.url);
+  await openBoard(page, input);
+  const row = (id: string) => page.locator(`tr[data-row-id="file:${id}"]`);
+  const highlight = (kind: string, id: string) => page.locator(`svg .${kind}[data-highlight-id="file:${id}"]`);
+  const x2Check = page.getByRole('checkbox', { name: 'X2を実装済みにする', exact: true });
+
+  await page.getByRole('button', { name: 'X1', exact: true }).click();
+  await expect(row('x1')).toHaveCSS('background-color', 'rgb(255, 195, 200)');
+  await expect(row('x2')).toHaveCSS('background-color', 'rgb(255, 234, 236)');
+  await expect(row('x3')).toHaveAttribute('data-related', 'true');
+  await expect(row('x4')).not.toHaveAttribute('data-related', 'true');
+  await expect(highlight('highlight', 'x1')).toHaveCSS('stroke', 'rgb(255, 62, 75)');
+  await expect(highlight('related-highlight', 'x2')).toHaveCSS('stroke', 'rgb(255, 163, 170)');
+  await expect(highlight('related-highlight', 'x3')).toHaveCount(0);
+
+  await x2Check.check();
+  await expect(highlight('checked-highlight', 'x2')).toHaveCSS('stroke', 'rgb(76, 224, 219)');
+  await expect(highlight('related-highlight', 'x2')).toBeVisible();
+  await part(page, 'file:x2').locator('.pad').click();
+  await expect(row('x2')).toHaveAttribute('data-selected', 'true');
+  await expect(highlight('highlight', 'x2')).toBeVisible();
+  await expect(highlight('checked-highlight', 'x2')).toBeVisible();
+
+  await page.getByRole('button', { name: 'X3', exact: true }).click();
+  await expect(highlight('highlight', 'x3')).toBeVisible();
+  await expect(row('x2')).toHaveAttribute('data-related', 'true');
+  await expect(highlight('checked-highlight', 'x2')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'X5', exact: true }).click();
+  await expect(row('x6')).toHaveAttribute('data-related', 'true');
+  await expect(row('x7')).not.toHaveAttribute('data-related', 'true');
+  await expect(row('x2')).not.toHaveAttribute('data-related', 'true');
+  await expect(highlight('related-highlight', 'x6')).toBeVisible();
+  await expect(highlight('checked-highlight', 'x2')).toBeVisible();
+  await x2Check.uncheck();
+  await expect(highlight('checked-highlight', 'x2')).toHaveCount(0);
+  await expect(highlight('highlight', 'x5')).toBeVisible();
+});
+
 test('進捗を保存し、ブラウザーとサーバーを開き直して同じ内容だけを復元する', async ({ browser, page }) => {
   const external: string[] = [];
   await page.context().route('**/*', (route) => {
@@ -153,6 +207,8 @@ test('進捗を保存し、ブラウザーとサーバーを開き直して同�
     await openBoard(next);
     await expect(count(next)).toHaveText('1 / 3（33.3%）');
     await expect(next.getByRole('checkbox', { name: 'R10を実装済みにする' })).toBeChecked();
+    await next.getByRole('button', { name: '裏面', exact: true }).click();
+    await expect(next.locator('svg .checked-highlight[data-highlight-id="file:r10"]')).toBeVisible();
     await openBoard(next, boardFixture.replace('"1k"', '"2k"'));
     await expect(count(next)).toHaveText('0 / 3（0%）');
     await openBoard(next, '(kicad_pcb (version 20260206))');

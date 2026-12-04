@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { samePartType } from './board.ts';
 import type { Board, Part, Side } from './board.ts';
 import type { BoardResult } from './board-worker.ts';
 import { summarize, useProgress } from './progress.ts';
@@ -19,6 +20,12 @@ export function App() {
   const list = useRef<HTMLDivElement>(null);
   const axis = board?.bounds ? board.bounds.x + board.bounds.width / 2 : 0;
   const selectedPart = board?.parts.find(({ id }) => id === selected);
+  const related = useMemo(() => {
+    const parts = board && selectedPart
+      ? board.parts.filter((part) => part.id !== selectedPart.id && samePartType(selectedPart, part))
+      : [];
+    return { parts, ids: new Set(parts.map(({ id }) => id)) };
+  }, [board, selectedPart]);
   const progress = useProgress(board?.hash);
   const summary = board && summarize(board.parts, progress.checked);
   const loadFailed = progress.status === 'error';
@@ -106,11 +113,13 @@ export function App() {
         </div>
         <div className="board-viewport">
           {board.bounds
-            ? <Preview board={board} side={side} axis={axis} selected={selectedPart} view={view} setView={setView} onSelect={setSelected} />
+            ? <Preview board={board} side={side} axis={axis} selected={selectedPart} related={related.parts} checked={progress.checked}
+              view={view} setView={setView} onSelect={setSelected} />
             : <p className="empty">プレビューできる基板要素がありません。</p>}
         </div>
         <div className="preview-footer">
           <span>ドラッグで移動 · スクロールで拡大・縮小</span>
+          <span className="completion-legend">実装済み</span>
           {selectedPart && (selectedPart.side && selectedPart.position
             ? <strong>{selectedPart.reference ?? selectedPart.name ?? '部品'} · {sideLabels[selectedPart.side]}</strong>
             : <strong role="status">選択した部品の位置を表示できません</strong>)}
@@ -138,6 +147,7 @@ export function App() {
           {board.parts.length ? <table className="parts-table">
             <thead><tr><th scope="col">参照</th><th scope="col">値・フットプリント</th><th scope="col">面</th><th scope="col">実装済み</th></tr></thead>
             <tbody>{board.parts.map((part) => <tr key={part.id} data-row-id={part.id} data-selected={part.id === selected}
+              data-related={related.ids.has(part.id) || undefined}
               onClick={() => selectFromList(part)}>
               <th scope="row"><button type="button" className="reference" aria-pressed={part.id === selected}>
                 {part.reference || '参照なし'}

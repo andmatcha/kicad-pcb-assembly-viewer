@@ -1,6 +1,8 @@
 import { useEffect, useReducer, useRef } from 'react';
 import type { Part } from './board.ts';
 
+const EMPTY_CHECKED: ReadonlySet<string> = new Set();
+
 type Change = { checked: boolean };
 type Progress = {
   status: 'idle' | 'loading' | 'ready' | 'error';
@@ -86,6 +88,7 @@ export function useProgress(hash: string | undefined) {
   const failedBoards = Array.from(records.current.entries()).filter(([, record]) => record.saveFailed);
   function toggle(part: Part, checked: boolean) {
     if (!hash || !entry || entry.status !== 'ready' || part.dnp) return;
+    entry.checked = new Set(entry.checked);
     if (checked) entry.checked.add(part.id);
     else entry.checked.delete(part.id);
     entry.pending.set(part.id, { checked });
@@ -93,7 +96,7 @@ export function useProgress(hash: string | undefined) {
     if (!entry.saveFailed) void save(hash, entry);
   }
   return {
-    checked: entry?.checked ?? new Set<string>(),
+    checked: entry?.checked ?? EMPTY_CHECKED,
     status: entry?.status ?? 'idle',
     saving: Array.from(records.current.values()).some((record) => record.saving),
     saveFailed: failedBoards.length > 0,

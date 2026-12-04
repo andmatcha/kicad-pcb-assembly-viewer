@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { Dispatch, PointerEvent, SetStateAction } from 'react';
 import type { Board, Part, Side } from './board.ts';
 import type { Bounds, Point } from './geometry.ts';
@@ -25,12 +25,42 @@ export function revealPart(view: Bounds, part: Part, side: Side, axis: number): 
   return { ...view, x: bounds.x + (bounds.width - view.width) / 2, y: bounds.y + (bounds.height - view.height) / 2 };
 }
 
-type Props = {
-  board: Board; side: Side; axis: number; selected?: Part; view: Bounds;
-  setView: Dispatch<SetStateAction<Bounds>>; onSelect: (id: string) => void;
+const highlightStyles = {
+  selected: { className: 'highlight', margin: 0.65 },
+  related: { className: 'related-highlight', margin: 0.5 },
+  checked: { className: 'checked-highlight', margin: 0.12 },
 };
 
-export function Preview({ board, side, axis, selected, view, setView, onSelect }: Props) {
+function Highlight({ part, side, axis, kind }: { part: Part; side: Side; axis: number; kind: keyof typeof highlightStyles }) {
+  if (!part.bounds || part.side !== side) return null;
+  const bounds = side === 'back' ? reflectedView(part.bounds, axis) : part.bounds;
+  const { className, margin } = highlightStyles[kind];
+  return <rect className={className} data-highlight-id={part.id}
+    x={bounds.x - margin} y={bounds.y - margin}
+    width={bounds.width + 2 * margin} height={bounds.height + 2 * margin} rx={0.25} />;
+}
+
+type Highlights = {
+  selected?: Part; related: Part[]; checked: ReadonlySet<string>;
+};
+
+const PreviewHighlights = memo(function PreviewHighlights({ board, side, axis, selected, related, checked }: Highlights & {
+  board: Board; side: Side; axis: number;
+}) {
+  return <g className="part-highlights">
+    {related.map((part) => <Highlight key={part.id} part={part} side={side} axis={axis} kind="related" />)}
+    {selected && <Highlight part={selected} side={side} axis={axis} kind="selected" />}
+    {checked.size > 0 && board.parts.filter((part) => !part.dnp && checked.has(part.id)).map((part) =>
+      <Highlight key={part.id} part={part} side={side} axis={axis} kind="checked" />)}
+  </g>;
+});
+
+type Props = {
+  board: Board; side: Side; axis: number; view: Bounds;
+  setView: Dispatch<SetStateAction<Bounds>>; onSelect: (id: string) => void;
+} & Highlights;
+
+export function Preview({ board, side, axis, selected, related, checked, view, setView, onSelect }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: number; start: Point; original: Bounds; scale: number; moved: boolean; hit?: string }>(null);
   const base = fittedView(board);
@@ -83,15 +113,11 @@ export function Preview({ board, side, axis, selected, view, setView, onSelect }
     if (state?.id === event.pointerId && !state.moved && state.hit) onSelect(state.hit);
   }
 
-  const selection = selected?.bounds && selected.side === side
-    ? (side === 'back' ? reflectedView(selected.bounds, axis) : selected.bounds) : undefined;
-
   return <svg ref={svg} className="board-svg" aria-label={side === 'front' ? '表面の基板プレビュー' : '裏面の基板プレビュー'}
     viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
     onPointerDown={begin} onPointerMove={move} onPointerUp={end}
     onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}>
     <BoardDrawing board={board} side={side} axis={axis} />
-    {selection && <rect className="highlight" x={selection.x - 0.5} y={selection.y - 0.5}
-      width={selection.width + 1} height={selection.height + 1} rx={0.25} />}
+    <PreviewHighlights board={board} side={side} axis={axis} selected={selected} related={related} checked={checked} />
   </svg>;
 }

@@ -119,7 +119,11 @@ h1, h2, p { margin: 0; }
 .pad { fill: #e5bb69; }
 .drill { fill: #172521; }
 .part-marker { fill: #a4c3b0; }
-.highlight { fill: #5be5ae27; stroke: #76f3bd; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.part-highlights { pointer-events: none; }
+.part-highlights rect { vector-effect: non-scaling-stroke; }
+.highlight { fill: #f52d493d; stroke: #ff3e4b; stroke-width: 3; }
+.related-highlight { fill: #ff9fa722; stroke: #ffa3aa; stroke-width: 1.4; }
+.checked-highlight { fill: #43d6d026; stroke: #4ce0db; stroke-width: 1.8; stroke-dasharray: 4 2; }
 .preview-footer {
   display: flex;
   justify-content: space-between;
@@ -128,7 +132,17 @@ h1, h2, p { margin: 0; }
   font-size: .77rem;
   color: var(--muted);
 }
-.preview-footer strong { color: #205c45; text-align: right; }
+.preview-footer strong { color: #9a2632; text-align: right; margin-left: auto; }
+.completion-legend { white-space: nowrap; }
+.completion-legend::before {
+  content: "";
+  display: inline-block;
+  width: .8em;
+  height: .65em;
+  margin-right: 5px;
+  border: 1.5px dashed #197d7a;
+  background: #d9f2f0;
+}
 .preview-warning { padding: 6px 15px 10px; color: #745113; font-size: .78rem; }
 
 .list-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -138,8 +152,9 @@ h1, h2, p { margin: 0; }
 .parts-table thead th { color: #405a4b; font-size: .77rem; white-space: nowrap; }
 .parts-table tbody tr { cursor: pointer; scroll-margin-top: 42px; }
 .parts-table tbody tr:hover { background: #eff5f0; }
-.parts-table tbody tr[data-selected="true"] { background: #d9f0e4; }
-.parts-table tbody tr[data-selected="true"] th:first-child { box-shadow: inset 3px 0 #287b56; }
+.parts-table tbody tr[data-related="true"] { background: #ffeaec; }
+.parts-table tbody tr[data-selected="true"] { background: #ffc3c8; }
+.parts-table tbody tr[data-selected="true"] th:first-child { box-shadow: inset 4px 0 #bf2837; }
 .reference { border: 0; background: transparent; color: #134733; padding: 3px 0; font: 650 .87rem/1.3 ui-monospace, monospace; }
 .description { font-size: .85rem; overflow-wrap: anywhere; }
 .description small { display: block; color: var(--muted); font-size: .7rem; }
