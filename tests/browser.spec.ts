@@ -1,0 +1,186 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../server/app.ts';
+import { openProgress } from '../server/database.ts';
+import { boardFixture } from './board-fixture.ts';
+
+async function launchLocal(path: string) {
+  const progress = openProgress(path);
+  const server = createApp(progress, join(process.cwd(), 'dist')).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('ローカル URL を取得できません。');
+  expect(address.address).toBe('127.0.0.1');
+  return {
+    url: 'http://127.0.0.1:' + address.port,
+    async stop() {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      progress.close();
+    },
+  };
+}
+
+let directory: string;
+let server: Awaited<ReturnType<typeof launchLocal>>;
+function dbPath() { return join(directory, 'progress.sqlite'); }
+
+test.beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'pcb-browser-test-'));
+  server = await launchLocal(dbPath());
+});
+
+test.afterEach(async () => {
+  await server.stop();
+  await rm(directory, { recursive: true, force: true });
+});
+
+async function openBoard(page: Page, data = boardFixture) {
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'assembly.kicad_pcb', mimeType: 'application/octet-stream', buffer: Buffer.from(data),
+  });
+}
+
+function count(page: Page) { return page.getByLabel('実装進捗'); }
+function part(page: Page, id: string) { return page.locator(`svg [data-part-id="${id}"]`); }
+
+test('表裏の描画、ズーム後のクリック、部品リストのキーボード操作、読み込み失敗から復旧', async ({ page }) => {
+  await page.goto(server.url);
+  await openBoard(page);
+  await expect(page.getByRole('row')).toHaveCount(5);
+  await expect(page.getByText('DNP（実装対象外）')).toBeVisible();
+  const preview = page.locator('svg.board-svg');
+  const initialView = await preview.getAttribute('viewBox');
+  await part(page, 'file:r2').locator('.pad').first().hover();
+  await page.mouse.wheel(0, -250);
+  await expect(preview).not.toHaveAttribute('viewBox', initialView!);
+  const zoomed = await preview.getAttribute('viewBox');
+  const viewport = (await preview.boundingBox())!;
+  await page.mouse.move(viewport.x + 35, viewport.y + 45);
+  await page.mouse.down();
+  await page.mouse.move(viewport.x + 57, viewport.y + 53, { steps: 3 });
+  await page.mouse.up();
+  await expect(preview).not.toHaveAttribute('viewBox', zoomed!);
+  await part(page, 'file:r2').locator('.pad').first().click();
+  await expect(page.getByRole('button', { name: 'R2', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const width = (await preview.getAttribute('viewBox'))?.split(' ')[2];
+  await page.getByRole('button', { name: 'R10' }).press('Enter');
+  await expect(preview).toHaveAttribute('aria-label', '裏面の基板プレビュー');
+  await expect(preview.locator('text', { hasText: 'BOTTOM' })).toBeVisible();
+  await expect(preview.locator('.highlight')).toBeVisible();
+  await expect(part(page, 'file:j1')).toHaveCount(0);
+  expect((await preview.getAttribute('viewBox'))?.split(' ')[2]).toBe(width);
+  await page.getByRole('button', { name: '表面', exact: true }).click();
+  await expect(preview.locator('.highlight')).toHaveCount(0);
+
+  await openBoard(page, '(kicad_pcb (version 20260206)');
+  await expect(page.getByRole('alert')).toContainText('括弧');
+  await expect(page.getByRole('row')).toHaveCount(5);
+  await openBoard(page, boardFixture.replace('"R10"', '"R2"'));
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const repeated = page.getByRole('button', { name: 'R2', exact: true });
+  await expect(repeated).toHaveCount(2);
+  await repeated.nth(1).press('Space');
+  await expect(preview).toHaveAttribute('aria-label', '裏面の基板プレビュー');
+  await repeated.first().press('Enter');
+  await expect(preview).toHaveAttribute('aria-label', '表面の基板プレビュー');
+});
+
+test('進捗を保存し、ブラウザーとサーバーを開き直して同じ内容だけを復元する', async ({ browser, page }) => {
+  const external: string[] = [];
+  await page.context().route('**/*', (route) => {
+    if (new URL(route.request().url()).origin === server.url) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto(server.url);
+  await openBoard(page);
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  await page.getByRole('button', { name: 'J1' }).click();
+  const front = page.getByRole('checkbox', { name: 'R2を実装済みにする', exact: true });
+  const back = page.getByRole('checkbox', { name: 'R10を実装済みにする' });
+  const calls: Array<{ keys: string[]; checked: boolean }> = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT') {
+      const payload = request.postDataJSON();
+      calls.push({ keys: Object.keys(payload).sort(), checked: payload.checked });
+    }
+  });
+  await front.check();
+  await back.check();
+  await expect(count(page)).toHaveText('2 / 3（66.6%）');
+  await expect(page.getByRole('button', { name: 'J1' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '表面', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await front.uncheck();
+  await expect(count(page)).toHaveText('1 / 3（33.3%）');
+  await expect(page.getByText('進捗を保存中…')).toHaveCount(0);
+  expect(calls).toHaveLength(3);
+  expect(calls.every((call) => call.keys.join(',') === 'checked,footprintId')).toBe(true);
+  expect(external).toEqual([]);
+
+  await server.stop();
+  server = await launchLocal(dbPath());
+  const next = await browser.newPage();
+  await next.context().route('**/*', (route) =>
+    new URL(route.request().url()).origin === server.url ? route.continue() : route.abort());
+  try {
+    await next.goto(server.url);
+    await openBoard(next);
+    await expect(count(next)).toHaveText('1 / 3（33.3%）');
+    await expect(next.getByRole('checkbox', { name: 'R10を実装済みにする' })).toBeChecked();
+    await openBoard(next, boardFixture.replace('"1k"', '"2k"'));
+    await expect(count(next)).toHaveText('0 / 3（0%）');
+    await openBoard(next, '(kicad_pcb (version 20260206))');
+    await expect(count(next)).toHaveText('0 / 0（割合 —）');
+  } finally {
+    await next.close();
+  }
+});
+
+test('保存失敗時は操作結果を表示したまま再試行できる', async ({ page }) => {
+  await page.goto(server.url);
+  await openBoard(page);
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  const handler = (route: import('@playwright/test').Route) =>
+    route.request().method() === 'PUT' ? route.fulfill({ status: 500 }) : route.continue();
+  await page.route('**/api/progress/**', handler);
+  await page.getByRole('checkbox', { name: 'J1を実装済みにする' }).check();
+  await expect(count(page)).toHaveText('1 / 3（33.3%）');
+  await expect(page.getByRole('alert')).toContainText('未保存');
+  await page.unroute('**/api/progress/**', handler);
+  const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.status() === 204);
+  await page.getByRole('button', { name: '再試行' }).click();
+  await saved;
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.reload();
+  await openBoard(page);
+  await expect(count(page)).toHaveText('1 / 3（33.3%）');
+});
+
+test('一覧から離れた部品への移動と、大きい基板の描画を確認する', async ({ page }, testInfo) => {
+  const largeBoard = boardFixture.slice(0, -1) + Array.from({ length: 1200 }, (_, index) => {
+    const x = 1 + (index % 40) * 1.7;
+    const y = 1 + Math.floor(index / 40) * 1.1;
+    return `(footprint "Sample:Pad" (layer "B.Cu") (at ${x} ${y})
+      (property "Reference" "X${index + 1}") (pad "1" smd rect (at 0 0) (size .6 .5) (layers "B.Cu")))`;
+  }).join('\n') + ')';
+  await page.goto(server.url);
+  const started = performance.now();
+  await openBoard(page, largeBoard);
+  await expect(count(page)).toHaveText('0 / 1203（0%）', { timeout: 15000 });
+  const initialMs = Math.round(performance.now() - started);
+  await page.getByRole('button', { name: '裏面', exact: true }).click();
+  const pad = part(page, 'index:1203').locator('.pad');
+  await pad.click();
+  await expect(page.getByRole('button', { name: 'X1200', exact: true })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'X1200', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const metrics = { initialMs, totalFootprints: 1204, bytes: Buffer.byteLength(largeBoard) };
+  console.log(testInfo.project.name, JSON.stringify(metrics));
+  await testInfo.attach('large-board-timing', { body: JSON.stringify(metrics), contentType: 'application/json' });
+  if (process.env.PCB_ACCEPTANCE_SCREENSHOT && testInfo.project.name === 'chrome') {
+    await page.screenshot({ path: process.env.PCB_ACCEPTANCE_SCREENSHOT });
+  }
+});

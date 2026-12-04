@@ -22,7 +22,9 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.ts",
-    "start": "node server/start.ts"
+    "start": "node server/start.ts",
+    "test:browser": "playwright test",
+    "backup": "node server/backup.ts"
   },
   "private": true
 }

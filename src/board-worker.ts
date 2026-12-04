@@ -10,7 +10,12 @@ self.addEventListener('message', async ({ data }: MessageEvent<File>) => {
     const bytes = await data.arrayBuffer();
     const hashBytes = await crypto.subtle.digest('SHA-256', bytes);
     const hash = Array.from(new Uint8Array(hashBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    let source: string;
+    try {
+      source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      throw new Error('基板ファイルを UTF-8 として読み込めません。KiCad で保存し直してください。');
+    }
     self.postMessage({ board: parseBoard(source, hash, data.name) } satisfies BoardResult);
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : 'ファイルを読み込めませんでした。' } satisfies BoardResult);

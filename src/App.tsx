@@ -136,10 +136,11 @@ export function App() {
               <td className="description"><span>{part.value || '—'}</span><small title={part.name}>{part.name || '—'}</small>
                 {part.dnp && <span className="dnp">DNP（実装対象外）</span>}</td>
               <td><span className={`side-tag ${part.side ?? ''}`}>{part.side ? sideLabels[part.side] : '不明'}</span></td>
-              <td className="check-cell" onClick={(event) => event.stopPropagation()}>
+              <td className="check-cell">
                 {part.dnp ? <span aria-hidden="true">—</span> : <input type="checkbox"
                   aria-label={`${part.reference ?? part.name ?? '部品'}を実装済みにする`}
                   checked={progress.checked.has(part.id)} disabled={progress.status !== 'ready'}
+                  onClick={(event) => event.stopPropagation()}
                   onChange={(event) => progress.toggle(part, event.currentTarget.checked)} />}
               </td>
             </tr>)}</tbody>
