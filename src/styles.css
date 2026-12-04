@@ -156,3 +156,17 @@ h1, h2, p { margin: 0; }
   .app-title { align-items: flex-start; flex-direction: column; gap: 2px; }
   .filename { max-width: 100%; }
 }
+
+.progress-count {
+  color: #15563d;
+  font: 650 .95rem/1.2 ui-monospace, monospace;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.check-cell { text-align: center; color: var(--muted); }
+.check-cell input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+.check-cell input:disabled { cursor: default; }
+.check-cell input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.storage-status { padding: 5px 12px; font-size: .8rem; color: #3f6352; }
+.storage-status[role="alert"] { background: #fff4de; color: #75521c; }
+.storage-status button { border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 4px; }

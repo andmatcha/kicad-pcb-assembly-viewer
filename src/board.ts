@@ -166,7 +166,7 @@ export function parseBoard(source: string, hash: string, filename: string): Boar
     const side = layer === 'F.Cu' ? 'front' : layer === 'B.Cu' ? 'back' : undefined;
     const id = getId(node);
     const part: Part = {
-      id: id && id.length <= 100 && ids.get(id) === 1 ? 'file:' + id : 'index:' + index,
+      id: id && /^[\x21-\x7e]{1,100}$/.test(id) && ids.get(id) === 1 ? 'file:' + id : 'index:' + index,
       name: atom(node, 1), side, position, graphics: [], pads: [],
       dnp: field(node, 'attr')?.includes('dnp') === true || valueOf(node, 'dnp') === 'yes',
     };

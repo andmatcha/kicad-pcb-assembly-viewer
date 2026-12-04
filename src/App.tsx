@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { Board, Part, Side } from './board.ts';
 import type { BoardResult } from './board-worker.ts';
+import { summarize, useProgress } from './progress.ts';
 import { Preview, fittedView, reflectedView, revealPart } from './Preview.tsx';
 
 const sideLabels = { front: '表面', back: '裏面' };
@@ -18,6 +19,8 @@ export function App() {
   const list = useRef<HTMLDivElement>(null);
   const axis = board?.bounds ? board.bounds.x + board.bounds.width / 2 : 0;
   const selectedPart = board?.parts.find(({ id }) => id === selected);
+  const progress = useProgress(board?.hash);
+  const summary = board && summarize(board.parts, progress.checked);
   const problemCount = board?.parts.filter((part) => !part.side || !part.position).length ?? 0;
 
   useEffect(() => () => worker.current?.terminate(), []);
@@ -113,10 +116,18 @@ export function App() {
       <section className="parts-panel" aria-labelledby="parts-title">
         <div className="parts-heading">
           <h2 id="parts-title">部品リスト</h2>
+          {progress.status === 'ready' && summary &&
+            <output className="progress-count" aria-label="実装進捗">{summary.count} / {summary.total}（{summary.percent}）</output>}
         </div>
+        {progress.status === 'error' ? <div className="storage-status" role="alert">
+          進捗を復元できませんでした。 <button type="button" onClick={progress.retryLoad}>再試行</button>
+        </div> : progress.status !== 'ready' && <div className="storage-status" role="status">進捗を確認中…</div>}
+        {progress.saveFailed ? <div className="storage-status" role="alert">
+          未保存の進捗があります。 <button type="button" onClick={progress.retrySave}>再試行</button>
+        </div> : progress.saving && <div className="storage-status" role="status">進捗を保存中…</div>}
         <div className="list-scroll" ref={list}>
           {board.parts.length ? <table className="parts-table">
-            <thead><tr><th scope="col">参照</th><th scope="col">値・フットプリント</th><th scope="col">面</th></tr></thead>
+            <thead><tr><th scope="col">参照</th><th scope="col">値・フットプリント</th><th scope="col">面</th><th scope="col">実装済み</th></tr></thead>
             <tbody>{board.parts.map((part) => <tr key={part.id} data-row-id={part.id} data-selected={part.id === selected}
               onClick={() => selectFromList(part)}>
               <th scope="row"><button type="button" className="reference" aria-pressed={part.id === selected}>
@@ -125,6 +136,12 @@ export function App() {
               <td className="description"><span>{part.value || '—'}</span><small title={part.name}>{part.name || '—'}</small>
                 {part.dnp && <span className="dnp">DNP（実装対象外）</span>}</td>
               <td><span className={`side-tag ${part.side ?? ''}`}>{part.side ? sideLabels[part.side] : '不明'}</span></td>
+              <td className="check-cell" onClick={(event) => event.stopPropagation()}>
+                {part.dnp ? <span aria-hidden="true">—</span> : <input type="checkbox"
+                  aria-label={`${part.reference ?? part.name ?? '部品'}を実装済みにする`}
+                  checked={progress.checked.has(part.id)} disabled={progress.status !== 'ready'}
+                  onChange={(event) => progress.toggle(part, event.currentTarget.checked)} />}
+              </td>
             </tr>)}</tbody>
           </table> : <p className="empty">この基板にフットプリントはありません。</p>}
         </div>
