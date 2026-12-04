@@ -183,11 +183,14 @@ h1, h2, p { margin: 0; }
 }
 
 .progress-count {
+  display: flex;
   color: #15563d;
   font: 650 .95rem/1.2 ui-monospace, monospace;
-  white-space: nowrap;
+  white-space: pre;
   font-variant-numeric: tabular-nums;
 }
+.progress-number { inline-size: 4ch; text-align: end; }
+.progress-percent { inline-size: 6ch; text-align: end; }
 .check-cell { text-align: center; color: var(--muted); }
 .check-cell input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
 .check-cell input:disabled { cursor: default; }

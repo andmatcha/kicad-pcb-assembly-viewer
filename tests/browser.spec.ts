@@ -259,6 +259,37 @@ test('実装済みチェックの保存中と完了後も一覧のスクロー�
   }
 });
 
+test('実装済み数と割合の桁が変わっても進捗の各欄は移動しない', async ({ page }) => {
+  const board = boardFixture.slice(0, -1) + Array.from({ length: 63 }, (_, index) =>
+    `(footprint "Sample:Pad" (layer "F.Cu") (at 30 20) (property "Reference" "X${index + 1}"))`,
+  ).join('\n') + ')';
+  await page.goto(server.url);
+  await openBoard(page, board);
+
+  const progress = count(page);
+  await expect(progress).toHaveText('0 / 66（0%）');
+  const positions = () => progress.evaluate((element) => [element, ...element.children].map((part) => {
+    const { x, y, width } = part.getBoundingClientRect();
+    return { x, y, width };
+  }));
+  const initial = await positions();
+  expect(initial).toHaveLength(7);
+  const checkbox = (number: number) => page.getByRole('checkbox', { name: `X${number}を実装済みにする`, exact: true });
+  for (let index = 1; index <= 10; index++) {
+    await checkbox(index).check();
+    if (index === 7) {
+      await expect(progress).toHaveText('7 / 66（10.6%）');
+      expect(await positions()).toEqual(initial);
+    }
+  }
+  await expect(progress).toHaveText('10 / 66（15.1%）');
+  expect(await positions()).toEqual(initial);
+  await checkbox(10).uncheck();
+  await expect(progress).toHaveText('9 / 66（13.6%）');
+  expect(await positions()).toEqual(initial);
+  await expect(page.getByText('進捗を保存中…')).toHaveCount(0);
+});
+
 test('保存失敗時は操作結果を表示したまま再試行できる', async ({ page }) => {
   await page.goto(server.url);
   await openBoard(page);

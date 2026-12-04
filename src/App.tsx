@@ -134,7 +134,10 @@ export function App() {
         <div className="parts-heading">
           <h2 id="parts-title">部品リスト</h2>
           {progress.status === 'ready' && summary &&
-            <output className="progress-count" aria-label="実装進捗">{summary.count} / {summary.total}（{summary.percent}）</output>}
+            <output className="progress-count" aria-label="実装進捗">
+              <span className="progress-number">{summary.count}</span><span>{' / '}</span><span className="progress-number">{summary.total}</span>
+              <span>（</span><span className="progress-percent">{summary.percent}</span><span>）</span>
+            </output>}
           <div className="storage-status" role={storageError ? 'alert' : 'status'}>
             {storageMessage && <span>{storageMessage}</span>}
             {storageError && <button type="button" onClick={() => {
