@@ -34,11 +34,13 @@ export function openProgress(path: string) {
     const read = database.prepare('SELECT footprint_id FROM progress WHERE board_hash = ? ORDER BY footprint_id');
     const mark = database.prepare('INSERT OR IGNORE INTO progress (board_hash, footprint_id) VALUES (?, ?)');
     const unmark = database.prepare('DELETE FROM progress WHERE board_hash = ? AND footprint_id = ?');
+    const clear = database.prepare('DELETE FROM progress WHERE board_hash = ?');
     return {
       list: (hash: string): string[] => read.all(hash).map(({ footprint_id }) => String(footprint_id)),
       set: (hash: string, footprintId: string, checked: boolean) => {
         (checked ? mark : unmark).run(hash, footprintId);
       },
+      reset: (hash: string) => { clear.run(hash); },
       close: () => database.close(),
     };
   } catch (error) {

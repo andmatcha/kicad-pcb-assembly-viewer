@@ -220,7 +220,7 @@ h1, h2, p { margin: 0; }
 .check-cell input:disabled { cursor: default; }
 .check-cell input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .storage-status {
-  grid-area: 2 / 1 / 3 / -1;
+  grid-area: 2 / 1 / 3 / 2;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -231,3 +231,16 @@ h1, h2, p { margin: 0; }
 .storage-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .storage-status[role="alert"] { background: #fff4de; color: #75521c; border-radius: 4px; padding-inline: 4px; }
 .storage-status button { flex: none; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 4px; }
+
+.reset-progress {
+  grid-area: 2 / 2 / 3 / 3;
+  justify-self: end;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 7px;
+  font-size: .8rem;
+  white-space: nowrap;
+}
+.reset-progress:not(:disabled):hover { color: var(--ink); background: var(--pale); }

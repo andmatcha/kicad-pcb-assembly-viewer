@@ -45,6 +45,22 @@ test('保存 API は同一端末の正当な要求を処理し、再起動時に
     assert.equal((await toggle(false)).status, 204);
     assert.deepEqual(await (await fetch(url + requests)).json(), { checked: [] });
     assert.equal((await toggle(true)).status, 204);
+    assert.equal((await fetch(url + '/api/progress/' + otherBoard, {
+      method: 'PUT', headers: { Origin: url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ footprintId, checked: true }),
+    })).status, 204);
+    assert.equal((await fetch(url + requests, {
+      method: 'DELETE', headers: { Origin: 'https://example.invalid' },
+    })).status, 403);
+    assert.deepEqual(await (await fetch(url + requests)).json(), { checked: [footprintId] });
+    assert.equal((await fetch(url + '/api/progress/invalid', {
+      method: 'DELETE', headers: { Origin: url },
+    })).status, 400);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal((await fetch(url + requests, { method: 'DELETE', headers: { Origin: url } })).status, 204);
+    }
+    assert.deepEqual(await (await fetch(url + requests)).json(), { checked: [] });
   } finally {
     try {
       server.close();
@@ -55,8 +71,8 @@ test('保存 API は同一端末の正当な要求を処理し、再起動時に
   }
   const reopened = openProgress(path);
   try {
-    assert.deepEqual(reopened.list(identity), [footprintId]);
-    assert.deepEqual(reopened.list(otherBoard), []);
+    assert.deepEqual(reopened.list(identity), []);
+    assert.deepEqual(reopened.list(otherBoard), [footprintId]);
   } finally {
     reopened.close();
     await rm(directory, { recursive: true, force: true });

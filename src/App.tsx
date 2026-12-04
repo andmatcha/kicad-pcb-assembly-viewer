@@ -193,6 +193,10 @@ export function App() {
               if (progress.saveFailed) progress.retrySave();
             }}>再試行</button>}
           </div>
+          <button className="reset-progress" type="button" disabled={progress.status !== 'ready' || !summary?.count}
+            onClick={() => {
+              if (window.confirm('表示中の基板の実装済みチェックをすべて外しますか？')) progress.reset();
+            }}>チェックをリセット</button>
         </div>
         <div className="list-scroll" ref={list}>
           {board.parts.length ? <table className="parts-table">

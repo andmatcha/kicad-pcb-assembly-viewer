@@ -8,6 +8,7 @@ type Progress = {
   status: 'idle' | 'loading' | 'ready' | 'error';
   checked: Set<string>;
   pending: Map<string, Change>;
+  resetPending: boolean;
   saving: boolean;
   saveFailed: boolean;
 };
@@ -32,7 +33,7 @@ export function useProgress(hash: string | undefined) {
     let entry = records.current.get(boardHash);
     if (entry?.status === 'loading' || entry?.status === 'ready') return;
     if (!entry) {
-      entry = { status: 'idle', checked: new Set(), pending: new Map(), saving: false, saveFailed: false };
+      entry = { status: 'idle', checked: new Set(), pending: new Map(), resetPending: false, saving: false, saveFailed: false };
       records.current.set(boardHash, entry);
     }
     entry.status = 'loading';
@@ -52,19 +53,26 @@ export function useProgress(hash: string | undefined) {
   }
 
   async function save(boardHash: string, entry: Progress) {
-    if (entry.saving || entry.pending.size === 0) return;
+    if (entry.saving || (!entry.resetPending && entry.pending.size === 0)) return;
     entry.saving = true;
     entry.saveFailed = false;
     redraw();
     try {
-      while (entry.pending.size) {
+      const url = '/api/progress/' + boardHash;
+      while (entry.resetPending || entry.pending.size) {
+        if (entry.resetPending) {
+          const result = await fetch(url, { method: 'DELETE' });
+          if (!result.ok) throw new Error();
+          entry.resetPending = false;
+          continue;
+        }
         const [footprintId, change] = entry.pending.entries().next().value!;
-        const result = await fetch('/api/progress/' + boardHash, {
+        const result = await fetch(url, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ footprintId, checked: change.checked }),
         });
-        if (!result.ok) throw new Error();
+        if (!result.ok && !entry.resetPending) throw new Error();
         if (entry.pending.get(footprintId) === change) entry.pending.delete(footprintId);
       }
     } catch {
@@ -76,7 +84,7 @@ export function useProgress(hash: string | undefined) {
   }
 
   useEffect(() => { if (hash) void load(hash); }, [hash]);
-  const hasPending = Array.from(records.current.values()).some((entry) => entry.pending.size > 0);
+  const hasPending = Array.from(records.current.values()).some((entry) => entry.resetPending || entry.pending.size > 0);
   useEffect(() => {
     if (!hasPending) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
@@ -95,12 +103,21 @@ export function useProgress(hash: string | undefined) {
     redraw();
     if (!entry.saveFailed) void save(hash, entry);
   }
+  function reset() {
+    if (!hash || !entry || entry.status !== 'ready' || entry.checked.size === 0) return;
+    entry.checked = new Set();
+    entry.pending.clear();
+    entry.resetPending = true;
+    redraw();
+    void save(hash, entry);
+  }
   return {
     checked: entry?.checked ?? EMPTY_CHECKED,
     status: entry?.status ?? 'idle',
     saving: Array.from(records.current.values()).some((record) => record.saving),
     saveFailed: failedBoards.length > 0,
     toggle,
+    reset,
     retryLoad: () => { if (hash) void load(hash); },
     retrySave: () => { for (const [boardHash, record] of failedBoards) void save(boardHash, record); },
   };

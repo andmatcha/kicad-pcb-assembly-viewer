@@ -1,10 +1,18 @@
 import express from 'express';
-import type { ErrorRequestHandler } from 'express';
+import type { ErrorRequestHandler, RequestHandler } from 'express';
 import type { openProgress } from './database.ts';
 
 type Progress = ReturnType<typeof openProgress>;
 const validHash = /^[0-9a-f]{64}$/;
 const validId = /^(?:file:[\x21-\x7e]{1,100}|index:[0-9]{1,6})$/;
+
+const requireLocalOrigin: RequestHandler<{ hash: string }> = (request, response, next) => {
+  if (request.headers.origin !== 'http://' + request.headers.host) {
+    response.status(403).json({ error: 'アプリの画面から進捗を更新してください。' });
+    return;
+  }
+  next();
+};
 
 export function createApp(progress: Progress, staticRoot: string) {
   const app = express();
@@ -31,9 +39,8 @@ export function createApp(progress: Progress, staticRoot: string) {
     }
     response.json({ checked: progress.list(request.params.hash) });
   });
-  app.put('/api/progress/:hash', (request, response, next) => {
-    const origin = 'http://' + request.headers.host;
-    if (request.headers.origin !== origin || !request.is('application/json')) {
+  app.put('/api/progress/:hash', requireLocalOrigin, (request, response, next) => {
+    if (!request.is('application/json')) {
       response.status(403).json({ error: 'アプリの画面から進捗を更新してください。' });
       return;
     }
@@ -46,6 +53,14 @@ export function createApp(progress: Progress, staticRoot: string) {
       return;
     }
     progress.set(request.params.hash, footprintId, checked);
+    response.sendStatus(204);
+  });
+  app.delete('/api/progress/:hash', requireLocalOrigin, (request, response) => {
+    if (!validHash.test(request.params.hash)) {
+      response.status(400).json({ error: '基板識別子が不正です。' });
+      return;
+    }
+    progress.reset(request.params.hash);
     response.sendStatus(204);
   });
   app.use('/api', (_request, response) => {

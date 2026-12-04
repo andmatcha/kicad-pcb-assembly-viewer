@@ -278,6 +278,53 @@ test('進捗を保存し、ブラウザーとサーバーを開き直して同�
   }
 });
 
+test('チェックの一括リセットは表示中の基板に適用され、失敗時は再試行できる', async ({ page }) => {
+  const otherBoard = boardFixture.replace('"1k"', '"2k"');
+  const reset = page.getByRole('button', { name: 'チェックをリセット' });
+  const connector = page.getByRole('checkbox', { name: 'J1を実装済みにする' });
+  const back = page.getByRole('checkbox', { name: 'R10を実装済みにする' });
+
+  await page.goto(server.url);
+  await openBoard(page, otherBoard);
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  await connector.check();
+  await expect(page.getByText('進捗を保存中…')).toHaveCount(0);
+
+  await openBoard(page, boardFixture, 'reset-target.kicad_pcb');
+  await expect(page.locator('.filename')).toHaveText('reset-target.kicad_pcb');
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  await expect(reset).toBeDisabled();
+  await connector.check();
+  await back.check();
+  await expect(count(page)).toHaveText('2 / 3（66.6%）');
+  await expect(page.locator('svg .checked-highlight')).toHaveCount(1);
+
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await reset.click();
+  await expect(count(page)).toHaveText('2 / 3（66.6%）');
+
+  await page.route('**/api/progress/**', (route) =>
+    route.request().method() === 'DELETE' ? route.fulfill({ status: 500 }) : route.continue());
+  page.once('dialog', (dialog) => dialog.accept());
+  await reset.click();
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  await expect(connector).not.toBeChecked();
+  await expect(back).not.toBeChecked();
+  await expect(page.locator('svg .checked-highlight')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('未保存');
+  await page.unroute('**/api/progress/**');
+  await page.getByRole('button', { name: '再試行' }).click();
+  await expect(page.getByText('進捗を保存中…')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await page.reload();
+  await openBoard(page, boardFixture, 'reset-target.kicad_pcb');
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  await openBoard(page, otherBoard, 'other.kicad_pcb');
+  await expect(page.locator('.filename')).toHaveText('other.kicad_pcb');
+  await expect(connector).toBeChecked();
+});
+
 test('実装済みチェックの保存中と完了後も一覧のスクロール位置が変わらない', async ({ page }) => {
   const board = boardFixture.slice(0, -1) + Array.from({ length: 35 }, (_, index) =>
     `(footprint "Sample:Pad" (layer "F.Cu") (at 30 20) (property "Reference" "X${index + 1}"))`,
