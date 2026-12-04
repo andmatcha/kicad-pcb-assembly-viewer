@@ -149,6 +149,23 @@ test('選択中・同じ型番・実装済みを一覧と基板上で見分け�
   await expect(highlight('highlight', 'x2')).toBeVisible();
   await expect(highlight('checked-highlight', 'x2')).toBeVisible();
 
+  const blank = await page.locator('svg.board-svg').evaluate((svg) => {
+    const { x, y } = new DOMPoint(34, 18).matrixTransform((svg as SVGSVGElement).getScreenCTM()!);
+    return { x, y };
+  });
+  await page.mouse.move(blank.x, blank.y);
+  await page.mouse.down();
+  await page.mouse.move(blank.x + 20, blank.y + 10, { steps: 3 });
+  await page.mouse.up();
+  await expect(highlight('highlight', 'x2')).toBeVisible();
+
+  await page.mouse.click(blank.x, blank.y);
+  await expect(page.locator('svg .highlight, svg .related-highlight')).toHaveCount(0);
+  await expect(row('x2')).toHaveAttribute('data-selected', 'false');
+  await expect(row('x1')).not.toHaveAttribute('data-related', 'true');
+  await expect(highlight('checked-highlight', 'x2')).toBeVisible();
+  await expect(x2Check).toBeChecked();
+
   await page.getByRole('button', { name: 'X3', exact: true }).click();
   await expect(highlight('highlight', 'x3')).toBeVisible();
   await expect(row('x2')).toHaveAttribute('data-related', 'true');

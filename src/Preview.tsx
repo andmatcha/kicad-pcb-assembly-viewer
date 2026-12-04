@@ -57,7 +57,7 @@ const PreviewHighlights = memo(function PreviewHighlights({ board, side, axis, s
 
 type Props = {
   board: Board; side: Side; axis: number; view: Bounds;
-  setView: Dispatch<SetStateAction<Bounds>>; onSelect: (id: string) => void;
+  setView: Dispatch<SetStateAction<Bounds>>; onSelect: (id: string | undefined) => void;
 } & Highlights;
 
 export function Preview({ board, side, axis, selected, related, checked, view, setView, onSelect }: Props) {
@@ -110,7 +110,7 @@ export function Preview({ board, side, axis, selected, related, checked, view, s
   function end(event: PointerEvent<SVGSVGElement>) {
     const state = drag.current;
     drag.current = null;
-    if (state?.id === event.pointerId && !state.moved && state.hit) onSelect(state.hit);
+    if (state?.id === event.pointerId && !state.moved) onSelect(state.hit);
   }
 
   return <svg ref={svg} className="board-svg" aria-label={side === 'front' ? '表面の基板プレビュー' : '裏面の基板プレビュー'}
