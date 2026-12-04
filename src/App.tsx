@@ -21,6 +21,14 @@ export function App() {
   const selectedPart = board?.parts.find(({ id }) => id === selected);
   const progress = useProgress(board?.hash);
   const summary = board && summarize(board.parts, progress.checked);
+  const loadFailed = progress.status === 'error';
+  const storageError = loadFailed || progress.saveFailed;
+  let storageMessage = '';
+  if (loadFailed && progress.saveFailed) storageMessage = '復元に失敗。未保存の進捗があります。';
+  else if (loadFailed) storageMessage = '進捗を復元できませんでした。';
+  else if (progress.saveFailed) storageMessage = '未保存の進捗があります。';
+  else if (progress.status !== 'ready') storageMessage = '進捗を確認中…';
+  else if (progress.saving) storageMessage = '進捗を保存中…';
   const problemCount = board?.parts.filter((part) => !part.side || !part.position).length ?? 0;
 
   useEffect(() => () => worker.current?.terminate(), []);
@@ -118,13 +126,14 @@ export function App() {
           <h2 id="parts-title">部品リスト</h2>
           {progress.status === 'ready' && summary &&
             <output className="progress-count" aria-label="実装進捗">{summary.count} / {summary.total}（{summary.percent}）</output>}
+          <div className="storage-status" role={storageError ? 'alert' : 'status'}>
+            {storageMessage && <span>{storageMessage}</span>}
+            {storageError && <button type="button" onClick={() => {
+              if (loadFailed) progress.retryLoad();
+              if (progress.saveFailed) progress.retrySave();
+            }}>再試行</button>}
+          </div>
         </div>
-        {progress.status === 'error' ? <div className="storage-status" role="alert">
-          進捗を復元できませんでした。 <button type="button" onClick={progress.retryLoad}>再試行</button>
-        </div> : progress.status !== 'ready' && <div className="storage-status" role="status">進捗を確認中…</div>}
-        {progress.saveFailed ? <div className="storage-status" role="alert">
-          未保存の進捗があります。 <button type="button" onClick={progress.retrySave}>再試行</button>
-        </div> : progress.saving && <div className="storage-status" role="status">進捗を保存中…</div>}
         <div className="list-scroll" ref={list}>
           {board.parts.length ? <table className="parts-table">
             <thead><tr><th scope="col">参照</th><th scope="col">値・フットプリント</th><th scope="col">面</th><th scope="col">実装済み</th></tr></thead>
