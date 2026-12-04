@@ -225,6 +225,33 @@ test('選択中・同じ型番・実装済みを一覧と基板上で見分け�
   await expect(highlight('highlight', 'x5')).toBeVisible();
 });
 
+test('PCB 内の DigiKey 商品 URL を型番から別タブで開く', async ({ page }) => {
+  const product = 'https://www.digikey.jp/ja/products/detail/sample/ABC-01/123456';
+  const board = boardFixture
+    .replace('(property "Value" "1k")', `(property "Value" "1k")
+      (property "MPN" "ABC-01") (property "Procurement Source" "${product}?tracking=sample")`)
+    .replace('(uuid "j1") (at 20 26)', `(uuid "j1") (at 20 26) (property "DigiKey" "123-ORDER")
+      (property "Datasheet" "https://mm.digikey.com/Volume0/sample.pdf")`)
+    .replace('(uuid "r10") (at 61 16 180)', `(uuid "r10") (at 61 16 180)
+      (property "Procurement Source" "https://www.digikey.jp.invalid/ja/products/detail/sample/ABC-01/123456")`);
+  await page.context().route(product, (route) => route.fulfill({ body: '商品ページ', contentType: 'text/plain' }));
+  await page.goto(server.url);
+  await openBoard(page, board);
+
+  const link = page.getByRole('link', { name: 'ABC-01', exact: true });
+  await expect(page.getByRole('link')).toHaveCount(1);
+  await expect(link).toHaveAttribute('href', product);
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.getByText('1k', { exact: true })).toBeVisible();
+
+  const newTab = page.waitForEvent('popup');
+  await link.click();
+  const popup = await newTab;
+  await expect(popup).toHaveURL(product);
+  await expect(page.getByRole('button', { name: 'R2', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await popup.close();
+});
+
 test('進捗を保存し、ブラウザーとサーバーを開き直して同じ内容だけを復元する', async ({ browser, page }) => {
   const external: string[] = [];
   await page.context().route('**/*', (route) => {

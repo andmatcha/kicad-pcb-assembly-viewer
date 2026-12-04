@@ -207,8 +207,17 @@ export function App() {
               <th scope="row"><button type="button" className="reference" aria-pressed={part.id === selected}>
                 {part.reference || '参照なし'}
               </button></th>
-              <td className="description"><span>{part.value || '—'}</span><small title={part.name}>{part.name || '—'}</small>
-                {part.dnp && <span className="dnp">DNP（実装対象外）</span>}</td>
+              <td className="description">
+                {part.digikeyUrl
+                  ? <a className="product-link" href={part.digikeyUrl} target="_blank" rel="noopener noreferrer"
+                    title="DigiKey の商品ページを新しいタブで開く" onClick={(event) => event.stopPropagation()}>
+                    {part.mpn || part.value || 'DigiKey'} <span aria-hidden="true">↗</span>
+                  </a>
+                  : <span>{part.value || '—'}</span>}
+                {part.digikeyUrl && part.mpn && part.value && part.value !== part.mpn && <small>{part.value}</small>}
+                <small title={part.name}>{part.name || '—'}</small>
+                {part.dnp && <span className="dnp">DNP（実装対象外）</span>}
+              </td>
               <td><span className={`side-tag ${part.side ?? ''}`}>{part.side ? sideLabels[part.side] : '不明'}</span></td>
               <td className="check-cell">
                 {part.dnp ? <span aria-hidden="true">—</span> : <input type="checkbox"

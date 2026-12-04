@@ -10,7 +10,7 @@ export type Pad = {
   layers: string[]; drill?: { width: number; height: number; offset: Point }; copper: boolean;
 };
 export type Part = {
-  id: string; reference?: string; value?: string; name?: string; mpn?: string; side?: Side; position?: Point;
+  id: string; reference?: string; value?: string; name?: string; mpn?: string; digikeyUrl?: string; side?: Side; position?: Point;
   dnp: boolean; graphics: Graphic[]; pads: Pad[]; bounds?: Bounds;
 };
 export type Board = {
@@ -28,6 +28,18 @@ export function samePartType(first: Part, second: Part): boolean {
   const value = first.value?.trim();
   const footprint = first.name?.trim();
   return !!value && !!footprint && value === second.value?.trim() && footprint === second.name?.trim();
+}
+
+const digiKeyHost = /^(?:www\.)?digikey\.(?:jp|com|ca|co\.uk|com\.au|co\.nz|de|fr|it|es|kr|cn)$/i;
+const productPath = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?products\/detail\/[^/]+\/[^/]+\/\d+\/?$/i;
+
+function digiKeyProductUrl(value: string | undefined): string | undefined {
+  if (!value) return;
+  const url = URL.parse(value);
+  if (url?.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      digiKeyHost.test(url.hostname) && productPath.test(url.pathname)) {
+    return url.origin + url.pathname;
+  }
 }
 
 function numeric(node: List | undefined, index: number): number | undefined {
@@ -182,8 +194,10 @@ export function parseBoard(source: string, hash: string, filename: string): Boar
       if (key === 'property' || key === 'fp_text') {
         const property = atom(child, 1)?.toLowerCase();
         if (property === 'reference' || property === 'value') part[property] = atom(child, 2);
-        if (key === 'property' && (property === 'mpn' || property === 'manufacturer part number')) {
-          part.mpn ??= atom(child, 2)?.trim() || undefined;
+        if (key === 'property') {
+          const value = atom(child, 2);
+          if (property === 'mpn' || property === 'manufacturer part number') part.mpn ??= value?.trim() || undefined;
+          part.digikeyUrl ??= digiKeyProductUrl(value);
         }
         if (position && (key === 'fp_text' || property === 'reference' || property === 'value')) {
           const text = atom(child, 2) ?? '';

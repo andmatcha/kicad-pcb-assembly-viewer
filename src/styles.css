@@ -157,6 +157,9 @@ h1, h2, p { margin: 0; }
 .parts-table tbody tr[data-selected="true"] th:first-child { box-shadow: inset 4px 0 #ba500b; }
 .reference { border: 0; background: transparent; color: #134733; padding: 3px 0; font: 650 .87rem/1.3 ui-monospace, monospace; }
 .description { font-size: .85rem; overflow-wrap: anywhere; }
+.product-link { color: #165c83; text-decoration: underline; text-underline-offset: .12em; }
+.product-link:hover { color: #0b3c5b; }
+.product-link:focus-visible { outline: 2px solid #165c83; outline-offset: 2px; }
 .description small { display: block; color: var(--muted); font-size: .7rem; }
 .dnp { font-size: .69rem; color: #805517; }
 .side-tag { border-radius: 4px; padding: 2px 5px; color: #2b5a47; background: #e4f1e7; white-space: nowrap; font-size: .72rem; }
