@@ -89,6 +89,28 @@ test('表裏の描画、ズーム後のクリック、部品リストのキー�
   await expect(preview).toHaveAttribute('aria-label', '表面の基板プレビュー');
 });
 
+test('表裏のフットプリントはパッドのない領域でもクリックできる', async ({ page }) => {
+  await page.goto(server.url);
+  await openBoard(page);
+  const preview = page.locator('svg.board-svg');
+
+  async function clickAt(x: number, y: number) {
+    const point = await preview.evaluate((svg, position) => {
+      const result = new DOMPoint(position.x, position.y).matrixTransform((svg as SVGSVGElement).getScreenCTM()!);
+      return { x: result.x, y: result.y };
+    }, { x, y });
+    await page.mouse.click(point.x, point.y);
+  }
+
+  await clickAt(18, 13);
+  await expect(page.getByRole('button', { name: 'R2', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '裏面', exact: true }).click();
+  await clickAt(52, 26);
+  await expect(preview.locator('.highlight')).toHaveCount(0);
+  await clickAt(11, 16);
+  await expect(page.getByRole('button', { name: 'R10', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('進捗を保存し、ブラウザーとサーバーを開き直して同じ内容だけを復元する', async ({ browser, page }) => {
   const external: string[] = [];
   await page.context().route('**/*', (route) => {

@@ -100,6 +100,7 @@ h1, h2, p { margin: 0; }
 .board-svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; }
 .board-svg:active { cursor: grabbing; }
 .board-part { cursor: pointer; }
+.part-hit-area { fill: transparent; pointer-events: all; }
 .board-part text { pointer-events: visiblePainted; }
 .opposite-part { pointer-events: none; opacity: .62; }
 .outline { color: #83c5a0; stroke: currentColor; pointer-events: none; }

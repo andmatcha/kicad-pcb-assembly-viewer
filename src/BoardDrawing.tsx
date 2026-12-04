@@ -33,15 +33,18 @@ const Footprint = memo(function Footprint({ part, side, axis }: { part: Part; si
   const pads = part.pads.filter((pad) => padOnSide(pad, side));
   const position = part.position && mirrorPoint(part.position, axis, back);
   const activeSide = side === part.side;
+  const backTransform = back ? `translate(${2 * axis} 0) scale(-1 1)` : undefined;
+  const bounds = part.bounds;
   // The mechanical pads may be visible on both sides, but only the placement side can own a hit.
   return <g data-part-id={activeSide ? part.id : undefined} className={activeSide ? 'board-part' : 'opposite-part'}>
+    {activeSide && bounds && <rect className="part-hit-area" x={bounds.x} y={bounds.y}
+      width={bounds.width} height={bounds.height} transform={backTransform} />}
     {activeSide && graphics.map(({ layer, shape }, index) =>
       <g key={index} className={layer.endsWith('SilkS') ? 'silk' : 'body-shape'}>
         <ShapeView shape={shape} back={back} axis={axis} />
       </g>)}
     {pads.map((pad, index) => {
-      const backTransform = back ? `translate(${2 * axis} 0) scale(-1 1)` : '';
-      const transform = `${backTransform} translate(${pad.center.x} ${pad.center.y}) rotate(${pad.angle})`;
+      const transform = `${backTransform ?? ''} translate(${pad.center.x} ${pad.center.y}) rotate(${pad.angle})`;
       return <g transform={transform} key={index}>
         {pad.copper && <rect className="pad" x={-pad.width / 2} y={-pad.height / 2}
           width={pad.width} height={pad.height} rx={pad.radius} />}
