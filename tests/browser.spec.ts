@@ -38,14 +38,57 @@ test.afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-async function openBoard(page: Page, data = boardFixture) {
+async function openBoard(page: Page, data = boardFixture, name = 'assembly.kicad_pcb') {
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'assembly.kicad_pcb', mimeType: 'application/octet-stream', buffer: Buffer.from(data),
+    name, mimeType: 'application/octet-stream', buffer: Buffer.from(data),
   });
 }
 
 function count(page: Page) { return page.getByLabel('実装進捗'); }
 function part(page: Page, id: string) { return page.locator(`svg [data-part-id="${id}"]`); }
+
+test('初期画面に最新5件を表示し、基板と進捗を履歴から開き直せる', async ({ page }) => {
+  await page.goto(server.url);
+  await expect(page.getByRole('heading', { name: '最近開いた基板' })).toHaveCount(0);
+
+  for (let edition = 1; edition <= 6; edition++) {
+    const filename = `board-${edition}.kicad_pcb`;
+    await openBoard(page, boardFixture.replace('"1k"', `"${edition}k"`), filename);
+    await expect(page.locator('.filename')).toHaveText(filename);
+    if (edition === 2) {
+      await page.getByRole('checkbox', { name: 'J1を実装済みにする' }).check();
+      await expect(count(page)).toHaveText('1 / 3（33.3%）');
+      await expect(page.getByText('進捗を保存中…')).toHaveCount(0);
+    }
+  }
+
+  await openBoard(page, '(kicad_pcb (version 20260206)', 'invalid.kicad_pcb');
+  await expect(page.getByRole('alert')).toContainText('括弧');
+  await page.reload();
+  const history = page.getByRole('region', { name: '最近開いた基板' });
+  const names = history.locator('button span');
+  await expect(names).toHaveText([6, 5, 4, 3, 2].map((edition) => `board-${edition}.kicad_pcb`));
+  await history.getByRole('button', { name: /^board-2\.kicad_pcb/ }).click();
+  await expect(page.locator('.filename')).toHaveText('board-2.kicad_pcb');
+  await expect(page.getByText('2k', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'J1を実装済みにする' })).toBeChecked();
+  await expect(count(page)).toHaveText('1 / 3（33.3%）');
+
+  await page.reload();
+  await expect(names).toHaveText([2, 6, 5, 4, 3].map((edition) => `board-${edition}.kicad_pcb`));
+});
+
+test('履歴を保存できないブラウザーでも基板をファイルから開ける', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', { get() { throw new Error('storage unavailable'); } });
+  });
+  await page.goto(server.url);
+  await expect(page.getByText('最近開いた基板の履歴を読み込めませんでした。')).toBeVisible();
+  await openBoard(page);
+  await expect(page.locator('.filename')).toHaveText('assembly.kicad_pcb');
+  await expect(count(page)).toHaveText('0 / 3（0%）');
+  await expect(page.getByText('この基板を最近開いた履歴に保存できませんでした。')).toBeVisible();
+});
 
 test('表裏の描画、ズーム後のクリック、部品リストのキーボード操作、読み込み失敗から復旧', async ({ page }) => {
   await page.goto(server.url);

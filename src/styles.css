@@ -172,9 +172,33 @@ h1, h2, p { margin: 0; }
   border-radius: 14px;
   color: #f0f8f1;
 }
-.welcome-message { padding: 24px; text-align: center; }
+.welcome-message { width: min(100%, 600px); padding: 24px; text-align: center; }
 .welcome-message h2 { font-size: clamp(1.3rem, 3vw, 2rem); margin-bottom: 7px; }
 .welcome-message p { color: #b9d2c4; }
+.welcome-message .history-error { margin-top: 16px; color: #ffd3a0; }
+.recent-boards { margin: 24px auto 0; text-align: left; }
+.recent-boards h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.recent-boards p { font-size: .82rem; }
+.recent-boards ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.recent-boards button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 12px;
+  border: 1px solid #46645a;
+  border-radius: 6px;
+  background: #203831;
+  color: #edf6ef;
+  text-align: left;
+}
+.recent-boards button:hover { background: #2c4b40; }
+.recent-boards button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-boards time { flex: none; font-size: .76rem; color: #bbd4c7; }
+@media (max-width: 470px) {
+  .recent-boards button { align-items: stretch; flex-direction: column; gap: 2px; }
+}
 
 @media (max-width: 780px) {
   .workspace { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 52dvh) minmax(340px, 55dvh); height: auto; }

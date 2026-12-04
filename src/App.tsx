@@ -4,14 +4,20 @@ import { samePartType } from './board.ts';
 import type { Board, Part, Side } from './board.ts';
 import type { BoardResult } from './board-worker.ts';
 import { summarize, useProgress } from './progress.ts';
+import { listRecentBoards, readRecentBoard, rememberBoard } from './recent-boards.ts';
+import type { RecentBoard } from './recent-boards.ts';
 import { Preview, fittedView, reflectedView, revealPart } from './Preview.tsx';
 
 const sideLabels = { front: '表面', back: '裏面' };
+const recentDate = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'medium' });
 type InputState = { loading: string } | { error: string } | null;
 
 export function App() {
   const [board, setBoard] = useState<Board>();
   const [inputState, setInputState] = useState<InputState>(null);
+  const [recentBoards, setRecentBoards] = useState<RecentBoard[]>([]);
+  const [historyError, setHistoryError] = useState('');
+  const loadRequest = useRef(0);
   const [side, setSide] = useState<Side>('front');
   const [view, setView] = useState(() => fittedView());
   const [selected, setSelected] = useState<string>();
@@ -38,7 +44,18 @@ export function App() {
   else if (progress.saving) storageMessage = '進捗を保存中…';
   const problemCount = board?.parts.filter((part) => !part.side || !part.position).length ?? 0;
 
-  useEffect(() => () => worker.current?.terminate(), []);
+  useEffect(() => {
+    let active = true;
+    void listRecentBoards().then(
+      (boards) => { if (active) setRecentBoards(boards); },
+      () => { if (active) setHistoryError('最近開いた基板の履歴を読み込めませんでした。'); },
+    );
+    return () => {
+      active = false;
+      loadRequest.current++;
+      worker.current?.terminate();
+    };
+  }, []);
   useEffect(() => {
     if (!selected) return;
     list.current?.querySelector(`[data-row-id="${CSS.escape(selected)}"]`)
@@ -48,28 +65,58 @@ export function App() {
   function openFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
-    if (!file) return;
+    if (file) void openBoard(file.name, () => file);
+  }
+
+  async function openBoard(filename: string, readFile: () => File | Promise<File | undefined>) {
+    const request = ++loadRequest.current;
     worker.current?.terminate();
-    const active = new Worker(new URL('./board-worker.ts', import.meta.url), { type: 'module' });
-    worker.current = active;
-    setInputState({ loading: file.name });
-    function finish(result: BoardResult) {
-      if (worker.current !== active) return;
-      active.terminate();
-      worker.current = null;
-      if (!result.board) {
-        setInputState({ error: result.error });
+    worker.current = null;
+    setInputState({ loading: filename });
+
+    try {
+      const file = await readFile();
+      if (request !== loadRequest.current) return;
+      if (!file) {
+        setInputState({ error: 'この履歴から基板を開けません。「基板を開く」からファイルを選び直してください。' });
         return;
       }
-      setBoard(result.board);
-      setInputState(null);
-      setSide('front');
-      setView(fittedView(result.board));
-      setSelected(undefined);
+      const active = new Worker(new URL('./board-worker.ts', import.meta.url), { type: 'module' });
+      worker.current = active;
+      async function finish(result: BoardResult) {
+        if (worker.current !== active) return;
+        active.terminate();
+        worker.current = null;
+        if (!result.board) {
+          setInputState({ error: result.error });
+          return;
+        }
+
+        let error = '';
+        try {
+          await rememberBoard(result.board.hash, result.file);
+        } catch {
+          error = 'この基板を最近開いた履歴に保存できませんでした。';
+        }
+        if (request !== loadRequest.current) return;
+        setHistoryError(error);
+        setBoard(result.board);
+        setInputState(null);
+        setSide('front');
+        setView(fittedView(result.board));
+        setSelected(undefined);
+      }
+
+      active.addEventListener('message', ({ data }: MessageEvent<BoardResult>) => { void finish(data); });
+      active.addEventListener('error', () => { void finish({ error: '読み込み処理を開始できませんでした。ファイルを選び直してください。' }); });
+      active.postMessage(file);
+    } catch {
+      if (request === loadRequest.current) {
+        worker.current?.terminate();
+        worker.current = null;
+        setInputState({ error: '基板を読み込めませんでした。「基板を開く」からファイルを選び直してください。' });
+      }
     }
-    active.addEventListener('message', ({ data }: MessageEvent<BoardResult>) => finish(data));
-    active.addEventListener('error', () => finish({ error: '読み込み処理を開始できませんでした。ファイルを選び直してください。' }));
-    active.postMessage(file);
   }
 
   function changeSide(next: Side) {
@@ -102,6 +149,7 @@ export function App() {
     {inputState && ('loading' in inputState
       ? <div className="notice" role="status">{inputState.loading} を読み込み中…</div>
       : <div className="notice error" role="alert">{inputState.error}</div>)}
+    {board && historyError && <div className="notice" role="status">{historyError}</div>}
     {board ? <main className="workspace">
       <section aria-label="プレビュー" className="preview-panel">
         <div className="preview-toolbar">
@@ -173,6 +221,19 @@ export function App() {
       <div className="welcome-message">
         <h2>基板ファイルを開く</h2>
         <p>KiCad 10 の .kicad_pcb ファイルを選択してください。</p>
+        {historyError && <p className="history-error" role="status">{historyError}</p>}
+        {recentBoards.length > 0 && <section className="recent-boards" aria-labelledby="recent-boards-title">
+          <h3 id="recent-boards-title">最近開いた基板</h3>
+          <p>前回読み込んだ内容で開きます。</p>
+          <ul>
+            {recentBoards.map((recent) => <li key={recent.hash}>
+              <button type="button" onClick={() => { void openBoard(recent.filename, () => readRecentBoard(recent.hash)); }}>
+                <span title={recent.filename}>{recent.filename}</span>
+                <time dateTime={new Date(recent.openedAt).toISOString()}>{recentDate.format(recent.openedAt)}</time>
+              </button>
+            </li>)}
+          </ul>
+        </section>}
       </div>
     </main>}
   </div>;
