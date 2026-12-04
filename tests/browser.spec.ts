@@ -134,11 +134,11 @@ test('選択中・同じ型番・実装済みを一覧と基板上で見分け�
 
   await page.getByRole('button', { name: 'X1', exact: true }).click();
   await expect(row('x1')).toHaveCSS('background-color', 'rgb(255, 211, 160)');
-  await expect(row('x2')).toHaveCSS('background-color', 'rgb(255, 234, 236)');
+  await expect(row('x2')).toHaveCSS('background-color', 'rgb(255, 240, 223)');
   await expect(row('x3')).toHaveAttribute('data-related', 'true');
   await expect(row('x4')).not.toHaveAttribute('data-related', 'true');
   await expect(highlight('highlight', 'x1')).toHaveCSS('stroke', 'rgb(255, 157, 40)');
-  await expect(highlight('related-highlight', 'x2')).toHaveCSS('stroke', 'rgb(255, 163, 170)');
+  await expect(highlight('related-highlight', 'x2')).toHaveCSS('stroke', 'rgb(255, 202, 137)');
   await expect(highlight('related-highlight', 'x3')).toHaveCount(0);
 
   await x2Check.check();
